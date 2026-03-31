@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ShadowInbox - Email Temporário</title>
+    <style>
+        :root {
+            --primary: #00d2ff;
+            --bg: #121212;
+            --card: #1e1e1e;
+            --text: #ffffff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background: var(--card);
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            text-align: center;
+        }
+
+        h1 { color: var(--primary); margin-bottom: 5px; }
+        p { color: #aaa; font-size: 0.9em; }
+
+        .email-box {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            border: 1px dashed var(--primary);
+            cursor: pointer;
+            word-break: break-all;
+            font-weight: bold;
+            position: relative;
+        }
+
+        .email-box:active { transform: scale(0.98); }
+
+        .btn-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        button {
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+            background: #333;
+            color: white;
+        }
+
+        .btn-main { background: var(--primary); color: #000; }
+        .btn-main:hover { background: #00b8e6; }
+        
+        button:hover { opacity: 0.8; }
+
+        .inbox {
+            margin-top: 30px;
+            text-align: left;
+            width: 100%;
+        }
+
+        .message {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            border-left: 4px solid var(--primary);
+        }
+
+        .message small { color: var(--primary); }
+        
+        .loading {
+            display: none;
+            margin: 10px 0;
+            color: var(--primary);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>📩 ShadowInbox</h1>
+        <p>Receba códigos de verificação instantaneamente</p>
+
+        <div id="email-display" class="email-box" onclick="copyEmail()">
+            Clique em "Gerar Novo E-mail"
+        </div>
+
+        <div class="btn-group">
+            <button class="btn-main" onclick="createAccount()">🔄 Gerar Novo</button>
+            <button onclick="fetchMessages()">📬 Ver Inbox</button>
+            <button onclick="copyEmail()">📋 Copiar</button>
+            <button onclick="location.reload()">🗑️ Deletar</button>
+        </div>
+
+        <div id="loader" class="loading">Verificando mensagens...</div>
+
+        <div class="inbox" id="inbox">
+            </div>
+    </div>
+
+    <script>
+        const API_URL = 'https://api.mail.tm';
+        let currentAccount = null;
+
+        // Função para gerar string aleatória
+        function randomString(length) {
+            return Math.random().toString(36).substring(2, 2 + length);
+        }
+
+        // Criar uma nova conta de e-mail
+        async function createAccount() {
+            const display = document.getElementById('email-display');
+            display.innerText = "Gerando...";
+            
+            try {
+                // 1. Pegar domínio disponível
+                const domainsRes = await fetch(`${API_URL}/domains`);
+                const domains = await domainsRes.json();
+                const domain = domains[0].domain;
+
+                const address = `${randomString(10)}@${domain}`;
+                const password = randomString(12);
+
+                // 2. Criar conta
+                const res = await fetch(`${API_URL}/accounts`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ address, password })
+                });
+
+                const account = await res.json();
+
+                // 3. Pegar Token de Acesso
+                const tokenRes = await fetch(`${API_URL}/token`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ address, password })
+                });
+
+                const tokenData = await tokenRes.json();
+                
+                currentAccount = { ...account, token: tokenData.token };
+                display.innerText = address;
+                document.getElementById('inbox').innerHTML = ''; // Limpa inbox anterior
+                
+                alert("E-mail pronto para uso!");
+            } catch (error) {
+                display.innerText = "Erro ao gerar e-mail.";
+                console.error(error);
+            }
+        }
+
+        // Buscar mensagens (Inbox)
+        async function fetchMessages() {
+            if (!currentAccount) return alert("Gere um e-mail primeiro!");
+
+            const loader = document.getElementById('loader');
+            const inbox = document.getElementById('inbox');
+            loader.style.display = 'block';
+
+            try {
+                const res = await fetch(`${API_URL}/messages`, {
+                    headers: { 'Authorization': `Bearer ${currentAccount.token}` }
+                });
+                const data = await res.json();
+                const messages = data['hydra:member'];
+
+                loader.style.display = 'none';
+                inbox.innerHTML = messages.length === 0 ? '<p style="text-align:center">Nenhuma mensagem recebida ainda.</p>' : '';
+
+                messages.forEach(async (msg) => {
+                    // Buscar conteúdo detalhado da mensagem
+                    const detailRes = await fetch(`${API_URL}/messages/${msg.id}`, {
+                        headers: { 'Authorization': `Bearer ${currentAccount.token}` }
+                    });
+                    const detail = await detailRes.json();
+
+                    const div = document.createElement('div');
+                    div.className = 'message';
+                    div.innerHTML = `
+                        <small>De: ${msg.from.address}</small><br>
+                        <strong>Assunto: ${msg.subject}</strong>
+                        <hr style="border:0; border-top:1px solid #444">
+                        <div style="font-size: 0.9em; white-space: pre-wrap;">${detail.text || 'Sem conteúdo de texto'}</div>
+                    `;
+                    inbox.prepend(div);
+                });
+            } catch (error) {
+                loader.style.display = 'none';
+                alert("Erro ao buscar mensagens.");
+            }
+        }
+
+        function copyEmail() {
+            const email = document.getElementById('email-display').innerText;
+            if (email.includes('@')) {
+                navigator.clipboard.writeText(email);
+                alert("Copiado: " + email);
+            }
+        }
+    </script>
+</body>
+</html>
